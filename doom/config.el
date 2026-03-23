@@ -236,6 +236,120 @@
 (map! :leader
       :desc "Claude Code" "o c" #'open-claude-code)
 
+;; --- YT Study (video note-taking) ---
+(use-package! org-media-note
+  :hook (org-mode . org-media-note-mode)
+  :config
+  (setq org-media-note-screenshot-image-dir
+        (expand-file-name "~/org-roam-files/media/screenshots/")))
+
+(defun my/yt-study-open ()
+  "Browse and open an existing YT study node."
+  (interactive)
+  (org-roam-node-find nil nil
+                      (lambda (node)
+                        (member "study" (org-roam-node-tags node)))))
+
+(defun my/yt-study-dispatch ()
+  "Open existing study or create a new one."
+  (interactive)
+  (if (y-or-n-p "Open existing study? ")
+      (my/yt-study-open)
+    (call-interactively #'my/yt-study)))
+
+(defun my/yt-study (url)
+  "Open a video for study and create a structured org-roam node."
+  (interactive "sVideo URL or file path: ")
+  (let* ((title (read-string "Study title: "))
+         (id (org-id-new))
+         (fname (expand-file-name
+                 (format "study-%s.org" (format-time-string "%Y%m%d%H%M%S"))
+                 (expand-file-name "~/org-roam-files/"))))
+    (find-file fname)
+    (insert (format ":PROPERTIES:\n:ID:       %s\n:END:\n" id))
+    (insert (format "#+title: Study: %s\n" title))
+    (insert (format "#+date: %s\n" (format-time-string "%Y-%m-%d")))
+    (insert "#+filetags: :study:video:\n")
+    (insert "#+TODO: POINT | DONE\n\n")
+    (insert (format "* Source\n[[%s][Watch Video]]\n\n" url))
+    (insert "* ─────────────────────────────────────\n")
+    (insert "* MAIN POINTS                                               :points:\n")
+    (insert "* ─────────────────────────────────────\n\n")
+    (insert "** \n\n")
+    (insert "* ─────────────────────────────────────\n")
+    (insert "* TIMESTAMPS                                            :timestamps:\n")
+    (insert "* ─────────────────────────────────────\n")
+    (insert "#+begin_quote\n")
+    (insert "While watching: press C-c m a to insert a timestamped note.\n")
+    (insert "Click any timestamp to jump back to that moment.\n")
+    (insert "#+end_quote\n\n")
+    (insert "* ─────────────────────────────────────\n")
+    (insert "* QUESTIONS                                              :questions:\n")
+    (insert "* ─────────────────────────────────────\n\n")
+    (insert "** \n\n")
+    (insert "* ─────────────────────────────────────\n")
+    (insert "* INSIGHTS & CONNECTIONS                                  :insights:\n")
+    (insert "* ─────────────────────────────────────\n\n")
+    (insert "** \n\n")
+    (insert "* ─────────────────────────────────────\n")
+    (insert "* ACTION ITEMS                                             :actions:\n")
+    (insert "* ─────────────────────────────────────\n\n")
+    (insert "- [ ] \n\n")
+    (insert "* ─────────────────────────────────────\n")
+    (insert "* SUMMARY                                                 :summary:\n")
+    (insert "* ─────────────────────────────────────\n\n")
+    (insert "* ─────────────────────────────────────\n")
+    (insert "* AI CHAT                                                  :aichat:\n")
+    (insert "* ─────────────────────────────────────\n\n")
+    (insert "[[elisp:(my/yt-study-chat)][+ New AI Chat →]]\n\n")
+    (save-buffer)
+    (when (fboundp 'org-roam-db-update-file)
+      (org-roam-db-update-file fname))
+    (mpv-play url)))
+
+(defun my/yt-study-chat ()
+  "Create a linked gptel org-roam node from the current study buffer."
+  (interactive)
+  (let* ((study-id (save-excursion (goto-char (point-min)) (org-id-get)))
+         (study-title (or (cadr (assoc "TITLE" (org-collect-keywords '("TITLE"))))
+                          (buffer-name)))
+         (chat-id (org-id-new))
+         (chat-title (format "Chat — %s  %s" study-title (format-time-string "%m/%d %H:%M")))
+         (chat-fname (expand-file-name
+                      (format "ai-chat-%s.org" (format-time-string "%Y%m%d%H%M%S"))
+                      (expand-file-name "~/org-roam-files/"))))
+    ;; Add a named link in the study buffer's AI CHAT section
+    (save-excursion
+      (when (re-search-forward "^\\* AI CHAT" nil t)
+        (forward-line 2)
+        (insert (format "- [[id:%s][%s]]\n" chat-id chat-title))))
+    (save-buffer)
+    ;; Create the chat node with backlink
+    (find-file chat-fname)
+    (insert (format ":PROPERTIES:\n:ID:       %s\n:END:\n" chat-id))
+    (insert (format "#+title: %s\n" chat-title))
+    (insert (format "#+date: %s\n" (format-time-string "%Y-%m-%d")))
+    (insert "#+filetags: :ai:study:\n\n")
+    (insert (format "[[id:%s][← %s]]\n\n" study-id study-title))
+    (save-buffer)
+    (org-roam-db-update-file chat-fname)
+    ;; Start gptel in this node
+    (gptel-mode +1)
+    (goto-char (point-max))))
+
+(after! org-media-note
+  (map! :map org-mode-map
+        :localleader
+        :prefix ("m" . "media")
+        "p" #'org-media-note-hydra/body
+        "a" #'org-media-note-insert-link
+        "s" #'org-media-note-insert-screenshot
+        "t" #'org-media-note-toggle-timestamp-pattern
+        "q" #'my/yt-study-chat))
+
+(map! :leader
+      :desc "YT Study" "o y" #'my/yt-study-dispatch)
+
 ;; --- Ghostty terminal ---
 (defun open-ghostty-here ()
   "Open Ghostty in the current file's directory."
@@ -246,6 +360,19 @@
 
 (map! :leader
       :desc "Open Ghostty here" "o G" #'open-ghostty-here)
+
+;; --- Spell suggestions & diction ---
+;; Add ispell completions via cape in text modes (inline suggestions via corfu)
+(add-hook! '(org-mode-hook markdown-mode-hook text-mode-hook)
+  (defun my/add-cape-ispell ()
+    (add-to-list 'completion-at-point-functions #'cape-ispell t)))
+
+;; writegood-mode: highlights passive voice, weasel words, weak diction
+(use-package! writegood-mode
+  :hook ((org-mode markdown-mode text-mode) . writegood-mode))
+
+(map! :leader
+      :desc "Toggle writegood" "t W" #'writegood-mode)
 
 ;; --- gptel (LLM chat) ---
 (use-package! gptel
@@ -275,6 +402,22 @@
           (org-roam-db-update-file fname)))))
 
   (add-hook 'gptel-post-response-hook #'my/gptel-save-to-roam)
+
+  ;; Right-click context menu: send selection to gptel
+  (defun my/gptel-send-region-menu ()
+    "Send selected region to gptel (for use in context menus)."
+    (interactive)
+    (if (use-region-p)
+        (gptel-send (region-beginning) (region-end))
+      (gptel-send)))
+
+  (add-hook 'context-menu-functions
+            (lambda (menu click)
+              (when (use-region-p)
+                (define-key-after menu [gptel-separator] menu-bar-separator)
+                (define-key-after menu [gptel-send]
+                  '(menu-item "Send to gptel" my/gptel-send-region-menu)))
+              menu))
 
   (map! :leader
         :desc "gptel chat" "o g" #'gptel

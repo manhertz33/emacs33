@@ -70,6 +70,7 @@
 ;; Writing
 (package! olivetti)
 (package! typo)
+(package! writegood-mode)
 
 ;; Navigation
 (package! winum)
@@ -82,3 +83,7 @@
 ;; AI
 (package! chatgpt-shell)
 (package! ellama)
+
+;; Video study
+(package! org-media-note
+  :recipe (:host github :repo "yuchen-lea/org-media-note"))
